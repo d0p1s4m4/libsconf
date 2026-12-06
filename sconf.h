@@ -39,6 +39,10 @@ enum sconf_error {
 	SCONF_ERR_OUTOFBOUND,  /**< Index out of range */
 	SCONF_ERR_NOTALIST,    /**< Value is not a list */
 	SCONF_ERR_EOF,         /**< Unexpected EOF during parsing */
+	SCONF_ERR_SYNTAX,      /**< Syntax error during parsing */
+	SCONF_ERR_RANGE,	   /**< Value out of range */
+	SCONF_ERR_DEPTH,       /**< Too many nested lists */
+	SCONF_ERR_IO,		   /**< I/O error */
 };
 
 /**
@@ -118,6 +122,7 @@ struct sconf *sconf_parse_with_len(const char *str, size_t len);
  */
 void sconf_dump(FILE *fp, const struct sconf *sexp);
 
+struct sconf *sconf_new_nil(void);
 struct sconf *sconf_new_list(void);
 struct sconf *sconf_new_symbol(const char *sym);
 struct sconf *sconf_new_string(const char *str);
@@ -127,13 +132,12 @@ struct sconf *sconf_new_double(double d);
 struct sconf *sconf_new_bool(enum sconf_bool b);
 struct sconf *sconf_new_true(void);
 struct sconf *sconf_new_false(void);
-struct sconf *sconf_new_nil(void);
 
 /**
  * \brief Append an object to a list.
  * \param lst list root
  * \param itm element to add
- * \return 0 on success.
+ * \return SCONF_TRUE on success, SCONF_FALSE on error otherwise.
  */
 int sconf_list_append(struct sconf *lst, struct sconf *itm);
 
@@ -141,7 +145,7 @@ int sconf_list_append(struct sconf *lst, struct sconf *itm);
  * \brief Append multiple objects to a list.
  * \param lst list root
  * \param ... elements to add, ending with SCONF_END
- * \return 0 on success.
+ * \return SCONF_TRUE on success, SCONF_FALSE on error otherwise.
  */
 int sconf_list_appends(struct sconf *lst, ...);
 
@@ -149,7 +153,7 @@ int sconf_list_appends(struct sconf *lst, ...);
  * \brief Remove an element from a list (not destroyed).
  * \param lst list root
  * \param itm element to remove
- * \return 0 on success.
+ * \return SCONF_TRUE on success, SCONF_FALSE on error otherwise.
  */
 int sconf_list_remove(struct sconf *lst, struct sconf *itm);
 
@@ -185,9 +189,9 @@ struct sconf *sconf_list_last(const struct sconf *lst);
 /**
  * \brief Check if list is empty.
  * \param lst list root
- * \return SCONF_TRUE if empty, SCONF_FALSE otherwhise.
+ * \return SCONF_TRUE if empty, SCONF_FALSE otherwise.
  */
-int sconf_list_empty(const struct sconf *lst);
+int sconf_list_is_empty(const struct sconf *lst);
 
 /**
  * \brief Free an S-expression object.

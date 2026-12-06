@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +10,11 @@
 
 #ifndef PACKAGE_VERSION
 # define PACKAGE_VERSION "?.?.?"
-#endif
+#endif /* !PACKAGE_VERSION */
+
+#ifndef SCONF_MAX_DEPTH
+# define SCONF_MAX_DEPTH 512
+#endif /* !SCONF_MAX_DEPTH */
 
 static enum sconf_error sconf_last_error = SCONF_OK;
 
@@ -40,6 +45,14 @@ sconf_error_str(enum sconf_error err)
 		return ("object is not a list");
 	case SCONF_ERR_EOF:
 		return ("unexpected eof");
+	case SCONF_ERR_SYNTAX:
+		return ("syntax error");
+	case SCONF_ERR_RANGE:
+		return ("number out of range");
+	case SCONF_ERR_DEPTH:
+		return ("too many nested lists");
+	case SCONF_ERR_IO:
+		return ("I/O error");
 	default:
 		return ("???");
 	}
@@ -57,8 +70,10 @@ sconf_new(void)
 		return (NULL);
 	}
 
+	sexp->type = SCONF_T_NIL;
 	sexp->next = NULL;
 	sexp->prev = NULL;
+	sexp->value.as_child = NULL;
 
 	return (sexp);
 }
@@ -191,7 +206,13 @@ sconf_list_append(struct sconf *lst, struct sconf *itm)
 {
 	struct sconf *child;
 
-	if (lst == NULL || itm == NULL)
+	if (!sconf_is_list(lst))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (SCONF_FALSE);
+	}
+
+	if (itm == NULL || itm == lst || itm->prev != NULL)
 	{
 		return (SCONF_FALSE);
 	}
@@ -218,36 +239,62 @@ sconf_list_appends(struct sconf *lst, ...)
 {
 	va_list ap;
 	struct sconf *itm;
+	int ret;
 
-	if (lst == NULL)
+	if (!sconf_is_list(lst))
 	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
 		return (SCONF_FALSE);
 	}
+
+	ret = SCONF_TRUE;
 
 	va_start(ap, lst);
 	for (itm = va_arg(ap, struct sconf *);
 		 itm != NULL;
 		 itm = va_arg(ap, struct sconf *))
 	{
-		sconf_list_append(lst, itm);
+		if (!sconf_list_append(lst, itm))
+		{
+			ret = SCONF_FALSE;
+			break;
+		}
 	}
 	va_end(ap);
 
-	return (SCONF_TRUE);
+	return (ret);
 }
 
 int
 sconf_list_remove(struct sconf *lst, struct sconf *itm)
 {
 	struct sconf *child;
+	struct sconf *tmp;
 
-	if (lst == NULL || itm == NULL)
+	if (!sconf_is_list(lst))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (SCONF_FALSE);
+	}
+
+	if (itm == NULL)
 	{
 		return (SCONF_FALSE);
 	}
 
 	child = lst->value.as_child;
+
 	if (child == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	for (tmp = child; tmp != NULL; tmp = tmp->next)
+	{
+		if (tmp == itm) break;
+	}
+
+	if (tmp == NULL)
 	{
 		return (SCONF_FALSE);
 	}
@@ -256,6 +303,7 @@ sconf_list_remove(struct sconf *lst, struct sconf *itm)
 	{
 		itm->prev->next = itm->next;
 	}
+
 	if (itm->next != NULL)
 	{
 		itm->next->prev = itm->prev;
@@ -282,7 +330,11 @@ sconf_list_size(const struct sconf *lst)
 	int sz;
 	struct sconf *tmp;
 
-	if (lst == NULL) return (-1);
+	if (!sconf_is_list(lst))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (-1);
+	}
 
 	sz = 0;
 	for (tmp = lst->value.as_child; tmp != NULL; tmp = tmp->next)
@@ -299,7 +351,7 @@ sconf_list_at(const struct sconf *lst, int idx)
 	int curr_idx;
 	struct sconf *tmp;
 
-	if (lst == NULL)
+	if (!sconf_is_list(lst))
 	{
 		sconf_last_error = SCONF_ERR_NOTALIST;
 		return (NULL);
@@ -322,7 +374,7 @@ err_outofbound:
 struct sconf *
 sconf_list_first(const struct sconf *lst)
 {
-	if (sconf_list_empty(lst) == SCONF_TRUE)
+	if (sconf_list_is_empty(lst) == SCONF_TRUE)
 	{
 		return (NULL);
 	}
@@ -333,7 +385,7 @@ sconf_list_first(const struct sconf *lst)
 struct sconf *
 sconf_list_last(const struct sconf *lst)
 {
-	if (sconf_list_empty(lst) == SCONF_TRUE)
+	if (sconf_list_is_empty(lst) == SCONF_TRUE)
 	{
 		return (NULL);
 	}
@@ -342,7 +394,7 @@ sconf_list_last(const struct sconf *lst)
 }
 
 int
-sconf_list_empty(const struct sconf *lst)
+sconf_list_is_empty(const struct sconf *lst)
 {
 	if (!sconf_is_list(lst))
 	{
@@ -385,6 +437,79 @@ sconf_destroy(struct sconf *sexp)
 	free(sexp);
 }
 
+/*
+ * ---------------------------------------------------------------------------
+ * dump
+ * ---------------------------------------------------------------------------
+ */
+
+ static const struct {
+	const char *name;
+	char value;
+ } special_char_table[] = {
+	{ "newline", '\n' },
+	{ "alarm", '\a' },
+	{ "backspace", '\b' },
+	{ "space", ' ' },
+	{ "null", '\0' },
+	{ "return", '\r' },
+	{ "tab", '\t' },
+	{ NULL, '\0' }
+ };
+
+static void
+dump_string(FILE *fp, const char *str)
+{
+	fputc('"', fp);
+	for (; *str != '\0'; str++)
+	{
+		switch (*str)
+		{
+		case '\n':
+			fputs("\\n", fp);
+			break;
+		case '\a':
+			fputs("\\a", fp);
+			break;
+		case '\b':
+			fputs("\\b", fp);
+			break;
+		case '\r':
+			fputs("\\r", fp);
+			break;
+		case '\t':
+			fputs("\\t", fp);
+			break;
+		case '"':
+			fputs("\\\"", fp);
+			break;
+		case '\\':
+			fputs("\\\\", fp);
+			break;
+		default:
+			fputc(*str, fp);
+			break;
+		}
+	}
+	fputc('"', fp);
+}
+
+static void
+dump_char(FILE *fp, char c)
+{
+	size_t idx;
+
+	for (idx = 0; special_char_table[idx].name != NULL; idx++)
+	{
+		if (c == special_char_table[idx].value)
+		{
+			fprintf(fp, "\\%s", special_char_table[idx].name);
+			return;
+		}
+	}
+	fprintf(fp, "\\%c", c);
+}
+
 static void
 dump_level(FILE *fp, const struct sconf *sexp, int level)
 {
@@ -398,7 +523,7 @@ dump_level(FILE *fp, const struct sconf *sexp, int level)
 		fprintf(fp, "%s", sexp->value.as_string);
 		break;
 	case SCONF_T_STRING:
-		fprintf(fp, "\"%s\"", sexp->value.as_string);
+		dump_string(fp, sexp->value.as_string);
 		break;
 	case SCONF_T_INT:
 		fprintf(fp, "%d", sexp->value.as_int);
@@ -420,7 +545,7 @@ dump_level(FILE *fp, const struct sconf *sexp, int level)
 		}
 		break;
 	case SCONF_T_CHAR:
-		fprintf(fp, "%c", (char)sexp->value.as_int);
+		dump_char(fp, (char)sexp->value.as_int);
 		break;
 	case SCONF_T_LIST: /* XXX: rework indentation */
 		if (level > 1)
@@ -465,6 +590,7 @@ struct parser {
 	const char *data;
 	size_t len;
 	size_t off;
+	int depth;
 	struct cstr buff;
 };
 
@@ -493,33 +619,39 @@ cstr_reset(struct cstr *cs)
 	cs->cnt = 0;
 }
 
-static inline void
-cstr_grow(struct cstr *cs)
-{
-	if (cs->cap < (cs->cnt + 1))
-	{
-		cs->cap = cs->cap >= CSTR_BASE_CAP ? cs->cap * 2 : CSTR_BASE_CAP;
-		cs->s = realloc(cs->s, cs->cap * sizeof(char));
-	}
-}
-
-static void
+static int
 cstr_append(struct cstr *cs, char c)
 {
-	cstr_grow(cs);
+	size_t cap;
+	char *s;
+
+	if (cs->cnt >= cs->cap)
+	{
+		cap = cs->cap >= CSTR_BASE_CAP ? cs->cap * 2 : CSTR_BASE_CAP;
+		s = (char *)realloc(cs->s, cap * sizeof(char));
+		if (s == NULL)
+		{
+			sconf_last_error = SCONF_ERR_MALLOC;
+			return (SCONF_FALSE);
+		}
+		cs->s = s;
+		cs->cap = cap;
+	}
 	cs->s[cs->cnt++] = c;
+
+	return (SCONF_TRUE);
 }
 
 static int parse_value(struct sconf *itm, struct parser *p);
 
 static inline int
-parse_get(const struct parser *p)
+parse_peek(const struct parser *p)
 {
 	int c;
 
 	if (p->off >= p->len) return (EOF);
 
-	c = *(p->data + p->off);
+	c = (unsigned char)p->data[p->off];
 	if (c == '\0') return (EOF);
 
 	return (c);
@@ -530,7 +662,7 @@ parse_next(struct parser *p)
 {
 	int c;
 
-	c = parse_get(p);
+	c = parse_peek(p);
 	if (c == EOF) return (EOF);
 
 	p->off++;
@@ -555,16 +687,54 @@ static void
 parse_skip(struct parser *p)
 {
 redo:
-	while (isspace(parse_get(p)))
+	while (isspace(parse_peek(p)))
 	{
 		p->off++;
 	}
 
-	if (parse_get(p) == ';')
+	if (parse_peek(p) == ';')
 	{
 		parse_comment(p);
 		goto redo;
 	}
+}
+
+static int
+parse_is_delimiter(int c)
+{
+	return (c == EOF || isspace(c) || c == '(' || c == ')'
+			|| c == '"' || c == ';');
+}
+
+static int
+parse_token(struct parser *p)
+{
+	cstr_reset(&p->buff);
+	while (!parse_is_delimiter(parse_peek(p)))
+	{
+		if (cstr_append(&p->buff, parse_next(p)) == SCONF_FALSE)
+		{
+			return (SCONF_FALSE);
+		}
+	}
+
+	return (cstr_append(&p->buff, '\0'));
+}
+
+static int
+parse_set_text(struct sconf *itm, const char *str)
+{
+	char *ptr;
+
+	ptr = strdup(str);
+	if (ptr == NULL)
+	{
+		sconf_last_error = SCONF_ERR_MALLOC;
+		return (SCONF_FALSE);
+	}
+
+	itm->value.as_string = ptr;
+	return (SCONF_TRUE);
 }
 
 static int
@@ -576,13 +746,22 @@ parse_list(struct sconf *itm, struct parser *p)
 	itm->type = SCONF_T_LIST;
 	itm->value.as_child = NULL;
 
-	do
+	if (p->depth >= SCONF_MAX_DEPTH)
+	{
+		sconf_last_error = SCONF_ERR_DEPTH;
+		return (SCONF_FALSE);
+	}
+
+	p->depth++;
+
+	while (1)
 	{
 		parse_skip(p);
-		c = parse_get(p);
+		c = parse_peek(p);
 		if (c == ')')
 		{
 			p->off++;
+			p->depth--;
 			return (SCONF_TRUE);
 		}
 		else if (c == EOF)
@@ -592,6 +771,7 @@ parse_list(struct sconf *itm, struct parser *p)
 		}
 
 		tmp = sconf_new();
+		if (tmp == NULL) return (SCONF_FALSE);
 		if (parse_value(tmp, p) != SCONF_TRUE)
 		{
 			sconf_destroy(tmp);
@@ -600,150 +780,141 @@ parse_list(struct sconf *itm, struct parser *p)
 
 		sconf_list_append(itm, tmp);
 	}
-	while (parse_get(p) != EOF);
 
 	return (SCONF_FALSE);
 }
 
 static int
-parse_number(struct sconf *itm, struct parser *p)
+parse_maybe_number(const char *s)
 {
-	int floating;
-	int c;
-	double val;
+	if (*s == '-' || *s == '.') s++;
 
-	cstr_reset(&p->buff);
-	floating = 0;
-	do
-	{
-		c = parse_next(p);
-		cstr_append(&p->buff, c);
-		if (c == '.')
-		{
-			floating = 1;
-		}
-		c = parse_get(p);
-	}
-	while (isalnum(c) || c == '-' || c == '.');
-	cstr_append(&p->buff, '\0');
-
-	val = strtod(p->buff.s, NULL);
-	if (floating)
-	{
-		itm->type = SCONF_T_DOUBLE;
-		itm->value.as_double = val;
-	}
-	else
-	{
-		itm->type = SCONF_T_INT;
-		itm->value.as_int = (int)val;
-	}
-
-	return (SCONF_TRUE);
+	return (isdigit(*s));
 }
 
 static int
-parse_symbol(struct sconf *itm, struct parser *p)
+parse_atom(struct sconf *itm, struct parser *p)
 {
-	int c;
-	int i;
+	const char *str;
+	long l;
+	double d;
+	char *endptr;
 
-	cstr_reset(&p->buff);
-
-	i = 0;
-	do
+	if (parse_token(p) == SCONF_FALSE)
 	{
-		c = parse_next(p);
-		cstr_append(&p->buff, c);
-		c = parse_get(p);
+		return (SCONF_FALSE);
 	}
-	while (!isspace(c) && c != EOF && c != ')' && c != '(' && i < 127);
 
-	cstr_append(&p->buff, '\0');
+	str = p->buff.s;
 
-	if (strcmp(p->buff.s, "yes") == 0 || strcmp(p->buff.s, "true") == 0)
+	if (strcmp(str, "nil") == 0)
+	{
+		itm->type = SCONF_T_NIL;
+		return (SCONF_TRUE);
+	}
+	if (strcmp(str, "yes") == 0 || strcmp(str, "true") == 0)
 	{
 		itm->type = SCONF_T_BOOL;
 		itm->value.as_int = SCONF_TRUE;
+		return (SCONF_TRUE);
 	}
-	else if (strcmp(p->buff.s, "no") == 0 || strcmp(p->buff.s, "false") == 0)
+	if (strcmp(str, "no") == 0 || strcmp(str, "false") == 0)
 	{
 		itm->type = SCONF_T_BOOL;
 		itm->value.as_int = SCONF_FALSE;
-	}
-	else if (strcmp(p->buff.s, "nil") == 0)
-	{
-		itm->type = SCONF_T_NIL;
-	}
-	else
-	{
-		itm->type = SCONF_T_SYMBOL;
-		itm->value.as_string = strdup(p->buff.s);
+		return (SCONF_TRUE);
 	}
 
-	return (SCONF_TRUE);
+	if (parse_maybe_number(str))
+	{
+		errno = 0;
+		l = strtol(str, &endptr, 0);
+		if (*endptr == '\0')
+		{
+			if (errno == ERANGE || l < INT_MIN || l > INT_MAX)
+			{
+				goto err_range;
+			}
+			itm->type = SCONF_T_INT;
+			itm->value.as_int = (int)l;
+			return (SCONF_TRUE);
+		}
+
+		errno = 0;
+		d = strtod(str, &endptr);
+		if (*endptr == '\0')
+		{
+			if (errno == ERANGE && (d > 1.0 || d < -1.0))
+			{
+				goto err_range;
+			}
+			itm->type = SCONF_T_DOUBLE;
+			itm->value.as_double = d;
+			return (SCONF_TRUE);
+		}
+	}
+
+	itm->type = SCONF_T_SYMBOL;
+	return (parse_set_text(itm, str));
+
+err_range:
+	sconf_last_error = SCONF_ERR_RANGE;
+	return (SCONF_FALSE);
 }
 
 static int
 parse_char(struct sconf *itm, struct parser *p)
 {
 	int c;
+	size_t idx;
 
 	cstr_reset(&p->buff);
 
-	do
+	c = parse_next(p);
+	if (c == EOF)
+	{
+		sconf_last_error = SCONF_ERR_EOF;
+		return (SCONF_FALSE);
+	}
+
+	if (cstr_append(&p->buff, c) == SCONF_FALSE)
+	{
+		return (SCONF_FALSE);
+	}
+
+	while (isalpha(c) && isalpha(parse_peek(p)))
 	{
 		c = parse_next(p);
-		cstr_append(&p->buff, c);
-		c = parse_get(p);
+		if (cstr_append(&p->buff, c) == SCONF_FALSE)
+		{
+			return (SCONF_FALSE);
+		}
 	}
-	while (isalpha(c));
 
-	cstr_append(&p->buff, '\0');
+	if (cstr_append(&p->buff, '\0') == SCONF_FALSE)
+	{
+		return (SCONF_FALSE);
+	}
+
 
 	itm->type = SCONF_T_CHAR;
-
-	if (strcmp(p->buff.s, "newline") == 0)
-	{
-		itm->value.as_int = 0xA;
-	}
-	else if (strcmp(p->buff.s, "alarm") == 0)
-	{
-		itm->value.as_int = 0x7;
-	}
-	else if (strcmp(p->buff.s, "backspace") == 0)
-	{
-		itm->value.as_int = 0x8;
-	}
-	else if (strcmp(p->buff.s, "delete") == 0)
-	{
-		itm->value.as_int = 0x7F;
-	}
-	else if (strcmp(p->buff.s, "escape") == 0)
-	{
-		itm->value.as_int = 0x1B;
-	}
-	else if (strcmp(p->buff.s, "space") == 0)
-	{
-		itm->value.as_int = ' ';
-	}
-	else if (strcmp(p->buff.s, "null") == 0)
-	{
-		itm->value.as_int = 0x0;
-	}
-	else if (strcmp(p->buff.s, "return") == 0)
-	{
-		itm->value.as_int = 0xD;
-	}
-	else if (strcmp(p->buff.s, "tab") == 0)
-	{
-		itm->value.as_int = 0x9;
-	}
-	else
+	if (p->buff.cnt == 2) /* '<char>\0' */
 	{
 		itm->value.as_int = p->buff.s[0];
+		return (SCONF_TRUE);
 	}
-	return (SCONF_TRUE);
+
+	for (idx = 0; special_char_table[idx].name != NULL; idx++)
+	{
+		if (strcmp(p->buff.s, special_char_table[idx].name) == 0)
+		{
+			itm->value.as_int = special_char_table[idx].value;
+			return (SCONF_TRUE);
+		}
+	}
+
+	sconf_last_error = SCONF_ERR_SYNTAX;
+	return (SCONF_FALSE);
 }
 
 static int
@@ -752,45 +923,50 @@ parse_string(struct sconf *itm, struct parser *p)
 	int c;
 
 	cstr_reset(&p->buff);
-	do
+	while ((c = parse_next(p)) != EOF)
 	{
-		c = parse_next(p);
 		if (c == '"')
 		{
-			cstr_append(&p->buff, '\0');
-
+			if (cstr_append(&p->buff, '\0') == SCONF_FALSE)
+			{
+				return (SCONF_FALSE);
+			}
 			itm->type = SCONF_T_STRING;
-			itm->value.as_string = strdup(p->buff.s);
-			return (SCONF_TRUE);
+			return (parse_set_text(itm, p->buff.s));
 		}
-		else if (c == '\\')
+
+		if (c == '\\')
 		{
 			c = parse_next(p);
+			if (c == EOF) break;
+
 			switch (c)
 			{
 			case 'n':
-				cstr_append(&p->buff, '\n');
+				c = '\n';
 				break;
 			case 'r':
-				cstr_append(&p->buff, '\r');
+				c = '\r';
+				break;
+			case 't':
+				c = '\t';
 				break;
 			case '"':
-				cstr_append(&p->buff, '"');
 				break;
 			default:
-				cstr_append(&p->buff, '\\');
-				cstr_append(&p->buff, c);
+				if (cstr_append(&p->buff, '\\') == SCONF_FALSE)
+				{
+					return (SCONF_FALSE);
+				}
 				break;
 			}
 		}
-		else
-		{
-			cstr_append(&p->buff, c);
-		}
 
-		c = parse_get(p);
+		if (cstr_append(&p->buff, c) == SCONF_FALSE)
+		{
+			return (SCONF_FALSE);
+		}
 	}
-	while (c != EOF);
 
 	/* unexpected eof */
 	sconf_last_error = SCONF_ERR_EOF;
@@ -804,15 +980,20 @@ parse_value(struct sconf *itm, struct parser *p)
 
 	parse_skip(p);
 
-	c = parse_get(p);
+	c = parse_peek(p);
 	switch (c)
 	{
 	case EOF:
+		sconf_last_error = SCONF_ERR_EOF;
 		return (SCONF_FALSE);
 		break;
 	case '(':
 		p->off++;
 		return (parse_list(itm, p));
+		break;
+	case ')':
+		sconf_last_error = SCONF_ERR_SYNTAX;
+		return (SCONF_FALSE);
 		break;
 	case '\\':
 		p->off++;
@@ -823,14 +1004,7 @@ parse_value(struct sconf *itm, struct parser *p)
 		return (parse_string(itm, p));
 		break; /* string */
 	default:
-		if (isdigit(c) || c == '-')
-		{
-			return (parse_number(itm, p));
-		}
-		else
-		{
-			return (parse_symbol(itm, p));
-		}
+		return (parse_atom(itm, p));
 		break;
 	}
 
@@ -843,6 +1017,8 @@ sconf_parse_with_len(const char *str, size_t len)
 	struct parser p;
 	struct sconf *sexp;
 
+	sconf_last_error = SCONF_OK; /* reset error */
+
 	if (str == NULL || len == 0)
 	{
 		return (NULL);
@@ -851,6 +1027,7 @@ sconf_parse_with_len(const char *str, size_t len)
 	p.data = str;
 	p.len = len;
 	p.off = 0;
+	p.depth = 0;
 	cstr_init(&p.buff);
 
 	sexp = sconf_new();
@@ -883,15 +1060,22 @@ sconf_load(FILE *fp)
 {
 	long fsz;
 	char *content;
+	struct sconf *sexp;
+
+	sconf_last_error = SCONF_OK;
+
+	if (fp == NULL) goto err_io;
 
 	if (fseek(fp, 0, SEEK_END) != 0)
 	{
-		return (NULL);
+		goto err_io;
 	}
 
 	fsz = ftell(fp);
-	if (fsz <= 0)
+	if (fsz < 0) goto err_io;
+	if (fsz == 0)
 	{
+		sconf_last_error = SCONF_ERR_EOF;
 		return (NULL);
 	}
 
@@ -900,16 +1084,24 @@ sconf_load(FILE *fp)
 	content = (char *)malloc(fsz + sizeof(char));
 	if (content == NULL)
 	{
+		sconf_last_error = SCONF_ERR_MALLOC;
 		return (NULL);
 	}
 
 	if (fread(content, fsz, 1, fp) != 1)
 	{
 		free(content);
-		return (NULL);
+		goto err_io;
 	}
 
 	content[fsz] = '\0';
 
-	return (sconf_parse_with_len(content, fsz + 1));
+	sexp = sconf_parse_with_len(content, fsz + 1);
+	free(content);
+
+	return (sexp);
+
+err_io:
+	sconf_last_error = SCONF_ERR_IO;
+	return (NULL);
 }

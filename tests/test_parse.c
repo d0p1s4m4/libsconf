@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <setjmp.h>
 #include <cmocka.h>
+#include <string.h>
 #include "sconf.h"
 
 static void
@@ -56,20 +57,6 @@ test_parse_bool(void **state)
 }
 
 static void
-test_parse_symbol(void **state)
-{
-	const char *str = "marx";
-	struct sconf *s;
-
-	s = sconf_parse(str);
-	assert_non_null(s);
-	assert_int_equal(s->type, SCONF_T_SYMBOL);
-	assert_string_equal(s->value.as_string, str);
-
-	sconf_destroy(s);
-}
-
-static void
 test_parse_list(void **state)
 {
 	const char *str = "( ; a list with multiple elem\n" \
@@ -100,26 +87,6 @@ test_parse_list_with_sublist(void **state)
 	assert_int_equal(sconf_list_size(s), 4);
 
 	sconf_destroy(s);
-}
-
-static void
-test_parse_empty_list_unexpected_eof(void **state)
-{
-	const char *str = "( ; eof";
-	struct sconf *s;
-
-	s = sconf_parse(str);
-	assert_null(s);
-}
-
-static void
-test_parse_list_unexpected_eof(void **state)
-{
-	const char *str = "(true yes";
-	struct sconf *s;
-
-	s = sconf_parse(str);
-	assert_null(s);
 }
 
 static void
@@ -194,16 +161,6 @@ test_parse_list_of_string(void **state)
 }
 
 static void
-test_parse_string_unexpected_eof(void **state)
-{
-	const char *str = "\"trans right are human right";
-	struct sconf *s;
-
-	s = sconf_parse(str);
-	assert_null(s);
-}
-
-static void
 test_parse_char(void **state)
 {
 	const char *str = "\\o";
@@ -217,6 +174,92 @@ test_parse_char(void **state)
 	sconf_destroy(s);
 }
 
+static void
+test_parse_errors(void **states)
+{
+	const struct {
+		const char *str;
+		enum sconf_error err;
+	} errors[] = {
+		{ "(true false", SCONF_ERR_EOF },
+		{ "    ; blank", SCONF_ERR_EOF },
+		{ "\"unterminated string", SCONF_ERR_EOF },
+		{ "\\", SCONF_ERR_EOF },
+		{ ")", SCONF_ERR_SYNTAX },
+		{ "9999999999999", SCONF_ERR_RANGE },
+		{ "1e99999", SCONF_ERR_RANGE },
+		{ "\\foobar", SCONF_ERR_SYNTAX },
+		{ NULL, SCONF_OK }
+	};
+	size_t idx;
+
+	for (idx = 0; errors[idx].str != NULL; idx++)
+	{
+		assert_null(sconf_parse(errors[idx].str));
+		assert_int_equal(sconf_get_last_error(), errors[idx].err);
+	}
+}
+
+static void
+test_parse_error_depth(void **state)
+{
+	char str[4001];
+
+	memset(str, '(', 4000);
+	str[4000] = '\0';
+
+	assert_null(sconf_parse(str));
+	assert_int_equal(sconf_get_last_error(), SCONF_ERR_DEPTH);
+}
+
+static void
+test_parse_atom(void **state)
+{
+	const char *syms[] = {
+		"-",
+		"-foo",
+		"->", 
+		"123sym",
+		"255.255.255.255",
+		"foobar",
+		NULL
+	};
+	struct sconf *s;
+	size_t idx;
+
+	for (idx = 0; syms[idx] != NULL; idx++)
+	{
+		s = sconf_parse(syms[idx]);
+		assert_non_null(s);
+		assert_int_equal(s->type, SCONF_T_SYMBOL);
+		assert_string_equal(s->value.as_string, syms[idx]);
+		sconf_destroy(s);
+	}
+
+	s = sconf_parse("1e-5");
+	assert_true(sconf_is_double(s));
+	sconf_destroy(s);
+
+	s = sconf_parse("(a; comment\n\"\xff\")");
+	assert_true(sconf_is_list(s));
+	assert_int_equal(sconf_list_size(s), 2);
+	sconf_destroy(s);
+}
+
+static void
+test_load(void **state)
+{
+	struct sconf *s;
+	FILE *fp;
+
+	fp = tmpfile();
+	fputs("(a b)", fp);
+	s = sconf_load(fp);
+	assert_int_equal(sconf_list_size(s), 2);
+	sconf_destroy(s);
+	fclose(fp);
+}
+
 int
 main(void)
 {
@@ -224,18 +267,18 @@ main(void)
 		cmocka_unit_test(test_parse_empty_list),
 		cmocka_unit_test(test_parse_comment_nil),
 		cmocka_unit_test(test_parse_bool),
-		cmocka_unit_test(test_parse_symbol),
 		cmocka_unit_test(test_parse_list),
 		cmocka_unit_test(test_parse_list_with_sublist),
-		cmocka_unit_test(test_parse_empty_list_unexpected_eof),
-		cmocka_unit_test(test_parse_list_unexpected_eof),
 		cmocka_unit_test(test_parse_int),
 		cmocka_unit_test(test_parse_double),
 		cmocka_unit_test(test_parse_int_base16),
 		cmocka_unit_test(test_parse_string),
 		cmocka_unit_test(test_parse_list_of_string),
-		cmocka_unit_test(test_parse_string_unexpected_eof),
 		cmocka_unit_test(test_parse_char),
+		cmocka_unit_test(test_parse_atom),
+		cmocka_unit_test(test_parse_error_depth),
+		cmocka_unit_test(test_parse_errors),
+		cmocka_unit_test(test_load),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_TAP);
