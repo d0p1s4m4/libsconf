@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <limits.h>
 #include "sconf.h"
 #ifdef HAVE_CONFIG_H
 # include "config.h"

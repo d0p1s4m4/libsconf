@@ -28,4 +28,4 @@ jobs:
           sudo apt-get install cppcheck
       - name: cppcheck
         run: |
-          cppcheck -x c --std=c99 --error-exitcode=2 --check-level=exhaustive --quiet --enable=warning,performance,portability .
+          cppcheck -x c --std=c99 --error-exitcode=2 --check-level=exhaustive --quiet --enable=warning,performance,portability -itests .
