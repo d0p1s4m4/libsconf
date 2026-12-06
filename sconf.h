@@ -194,6 +194,14 @@ struct sconf *sconf_list_last(const struct sconf *lst);
 int sconf_list_is_empty(const struct sconf *lst);
 
 /**
+ * \brief Get an object from a list by key.
+ * \param sexp list root
+ * \param key key to search for
+ * \return Object or NULL if not found.
+ */
+struct sconf *sconf_get(const struct sconf *sexp, const char *key);
+
+/**
  * \brief Free an S-expression object.
  */
 void sconf_destroy(struct sconf *sexp);
@@ -228,9 +236,21 @@ sconf_is_false(const struct sconf *sexp)
 }
 
 static inline int
+sconf_is_nil(const struct sconf *sexp)
+{
+	return (sexp == NULL || sexp->type == SCONF_T_NIL);
+}
+
+static inline int
 sconf_is_int(const struct sconf *sexp)
 {
 	return (sexp != NULL && sexp->type == SCONF_T_INT);
+}
+
+static inline int
+sconf_is_char(const struct sconf *sexp)
+{
+	return (sexp != NULL && sexp->type == SCONF_T_CHAR);
 }
 
 static inline int
@@ -264,7 +284,6 @@ sconf_get_string_value(const struct sconf *sexp)
 
 	return (sexp->value.as_string);
 }
-
 
 static inline char *
 sconf_get_symbol_value(const struct sconf *sexp)

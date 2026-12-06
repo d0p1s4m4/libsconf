@@ -410,6 +410,34 @@ sconf_list_is_empty(const struct sconf *lst)
 	return (SCONF_FALSE);
 }
 
+struct sconf *
+sconf_get(const struct sconf *sexp, const char *key)
+{
+	struct sconf *child;
+	struct sconf *first;
+
+	if (!sconf_is_list(sexp))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (NULL);
+	}
+
+	for (child = sexp->value.as_child; child != NULL; child = child->next)
+	{
+		if (sconf_is_list(child))
+		{
+			first = sconf_list_first(child);
+			if (first != NULL && sconf_is_symbol(first)
+				&& strcmp(first->value.as_string, key) == 0)
+			{
+				return (sconf_list_at(child, 1));
+			}
+		}
+	}
+
+	return (NULL);
+}
+
 void
 sconf_destroy(struct sconf *sexp)
 {

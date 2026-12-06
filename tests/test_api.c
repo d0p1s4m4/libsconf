@@ -65,12 +65,35 @@ test_list(void **state)
 	sconf_destroy(lst);
 }
 
+void
+test_get(void **state)
+{
+	struct sconf *config;
+	struct sconf *tmp;
+
+	config = sconf_parse("((host \"localhost\") (port 8080))");
+
+	tmp = sconf_get(config, "host");
+	assert_non_null(tmp);
+	assert_true(sconf_is_string(tmp));
+
+	tmp = sconf_get(config, "port");
+	assert_non_null(tmp);
+	assert_true(sconf_is_int(tmp));
+
+	tmp = sconf_get(config, "nonexistent");
+	assert_null(tmp);
+
+	sconf_destroy(config);
+}
+
 int
 main(void)
 {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_bool),
 		cmocka_unit_test(test_list),
+		cmocka_unit_test(test_get),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_TAP);
