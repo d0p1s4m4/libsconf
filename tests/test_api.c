@@ -10,6 +10,7 @@ test_bool(void **state)
 {
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_new_true();
 	assert_true(sconf_is_true(s));
 
@@ -30,6 +31,7 @@ test_list(void **state)
 	struct sconf *itm2;
 	struct sconf *itm3;
 
+	(void)state;
 	lst = sconf_new_list();
 	assert_true(sconf_is_list(lst));
 	assert_int_equal(sconf_list_size(lst), 0);
@@ -65,24 +67,51 @@ test_list(void **state)
 	sconf_destroy(lst);
 }
 
+static void
+test_find(void **state)
+{
+	struct sconf *config;
+	struct sconf *tmp;
+
+	(void)state;
+	config = sconf_parse("((tags a b c) (flag) sym)");
+
+	tmp = sconf_find(config, "flag");
+	assert_non_null(tmp);
+	assert_int_equal(sconf_list_size(tmp), 1);
+
+	tmp = sconf_find(config, "tags");
+	assert_non_null(tmp);
+	assert_int_equal(sconf_list_size(tmp), 4);
+
+	assert_null(sconf_find(config, "sym"));
+	assert_null(sconf_find(config, "nonexistent"));
+	assert_null(sconf_find(config, NULL));
+
+	sconf_destroy(config);
+}
+
 void
 test_get(void **state)
 {
 	struct sconf *config;
 	struct sconf *tmp;
 
+	(void)state;
 	config = sconf_parse("((host \"localhost\") (port 8080))");
 
 	tmp = sconf_get(config, "host");
 	assert_non_null(tmp);
 	assert_true(sconf_is_string(tmp));
+	assert_string_equal(sconf_get_string_value(tmp), "localhost");
 
 	tmp = sconf_get(config, "port");
 	assert_non_null(tmp);
 	assert_true(sconf_is_int(tmp));
+	assert_int_equal(tmp->value.as_int, 8080);
 
-	tmp = sconf_get(config, "nonexistent");
-	assert_null(tmp);
+	assert_null(sconf_get(config, "nonexistent"));
+	assert_null(sconf_get(config, NULL));
 
 	sconf_destroy(config);
 }
@@ -93,6 +122,7 @@ main(void)
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_bool),
 		cmocka_unit_test(test_list),
+		cmocka_unit_test(test_find),
 		cmocka_unit_test(test_get),
 	};
 

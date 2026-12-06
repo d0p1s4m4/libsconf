@@ -54,6 +54,8 @@ sconf_error_str(enum sconf_error err)
 		return ("too many nested lists");
 	case SCONF_ERR_IO:
 		return ("I/O error");
+	case SCONF_ERR_NOTFOUND:
+		return ("key not found");
 	default:
 		return ("???");
 	}
@@ -326,6 +328,19 @@ sconf_list_remove(struct sconf *lst, struct sconf *itm)
 }
 
 int
+sconf_list_delete(struct sconf *lst, struct sconf *itm)
+{
+	if (sconf_list_remove(lst, itm) != SCONF_TRUE)
+	{
+		return (SCONF_FALSE);
+	}
+
+	sconf_destroy(itm);
+
+	return (SCONF_TRUE);
+}
+
+int
 sconf_list_size(const struct sconf *lst)
 {
 	int sz;
@@ -412,7 +427,7 @@ sconf_list_is_empty(const struct sconf *lst)
 }
 
 struct sconf *
-sconf_get(const struct sconf *sexp, const char *key)
+sconf_find(const struct sconf *sexp, const char *key)
 {
 	struct sconf *child;
 	struct sconf *first;
@@ -423,20 +438,47 @@ sconf_get(const struct sconf *sexp, const char *key)
 		return (NULL);
 	}
 
-	for (child = sexp->value.as_child; child != NULL; child = child->next)
+	if (key != NULL)
 	{
-		if (sconf_is_list(child))
+		for (child = sexp->value.as_child; child != NULL; child = child->next)
 		{
 			first = sconf_list_first(child);
-			if (first != NULL && sconf_is_symbol(first)
+			if (first == NULL)
+			{
+				continue;
+			}
+
+			if (sconf_is_symbol(first)
 				&& strcmp(first->value.as_string, key) == 0)
 			{
-				return (sconf_list_at(child, 1));
+				return (child);
 			}
 		}
 	}
 
+	sconf_last_error = SCONF_ERR_NOTFOUND;
 	return (NULL);
+}
+
+struct sconf *
+sconf_get(const struct sconf *sexp, const char *key)
+{
+	struct sconf *entry;
+	struct sconf *val;
+
+	entry = sconf_find(sexp, key);
+	if (entry == NULL)
+	{
+		return (NULL);
+	}
+
+	val = entry->value.as_child->next;
+	if (val == NULL)
+	{
+		sconf_last_error = SCONF_ERR_NOTFOUND;
+	}
+
+	return (val);
 }
 
 void
@@ -472,10 +514,10 @@ sconf_destroy(struct sconf *sexp)
  * ---------------------------------------------------------------------------
  */
 
- static const struct {
+static const struct {
 	const char *name;
 	char value;
- } special_char_table[] = {
+} special_char_table[] = {
 	{ "newline", '\n' },
 	{ "alarm", '\a' },
 	{ "backspace", '\b' },
@@ -484,7 +526,7 @@ sconf_destroy(struct sconf *sexp)
 	{ "return", '\r' },
 	{ "tab", '\t' },
 	{ NULL, '\0' }
- };
+};
 
 static void
 dump_string(FILE *fp, const char *str)
@@ -558,7 +600,7 @@ dump_level(FILE *fp, const struct sconf *sexp, int level)
 		fprintf(fp, "%d", sexp->value.as_int);
 		break;
 	case SCONF_T_DOUBLE:
-		fprintf(fp, "%f", sexp->value.as_double);
+		fprintf(fp, "%.17g", sexp->value.as_double);
 		break;
 	case SCONF_T_NIL:
 		fprintf(fp, "nil");
@@ -816,7 +858,8 @@ parse_list(struct sconf *itm, struct parser *p)
 static int
 parse_maybe_number(const char *s)
 {
-	if (*s == '-' || *s == '.') s++;
+	if (*s == '-') s++;
+	if (*s == '.') s++;
 
 	return (isdigit(*s));
 }
@@ -974,6 +1017,12 @@ parse_string(struct sconf *itm, struct parser *p)
 			case 'n':
 				c = '\n';
 				break;
+			case 'a':
+				c = '\a';
+				break;
+			case 'b':
+				c = '\b';
+				break;
 			case 'r':
 				c = '\r';
 				break;
@@ -1050,6 +1099,7 @@ sconf_parse_with_len(const char *str, size_t len)
 
 	if (str == NULL || len == 0)
 	{
+		sconf_last_error = SCONF_ERR_EOF;
 		return (NULL);
 	}
 
@@ -1078,6 +1128,7 @@ sconf_parse(const char *str)
 {
 	if (str == NULL || *str == '\0')
 	{
+		sconf_last_error = SCONF_ERR_EOF;
 		return (NULL);
 	}
 

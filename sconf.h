@@ -40,9 +40,10 @@ enum sconf_error {
 	SCONF_ERR_NOTALIST,    /**< Value is not a list */
 	SCONF_ERR_EOF,         /**< Unexpected EOF during parsing */
 	SCONF_ERR_SYNTAX,      /**< Syntax error during parsing */
-	SCONF_ERR_RANGE,	   /**< Value out of range */
+	SCONF_ERR_RANGE,       /**< Value out of range */
 	SCONF_ERR_DEPTH,       /**< Too many nested lists */
-	SCONF_ERR_IO,		   /**< I/O error */
+	SCONF_ERR_IO,          /**< I/O error */
+	SCONF_ERR_NOTFOUND,    /**< Key not found, or key without value */
 };
 
 /**
@@ -158,6 +159,14 @@ int sconf_list_appends(struct sconf *lst, ...);
 int sconf_list_remove(struct sconf *lst, struct sconf *itm);
 
 /**
+ * \brief Remove an element from a list and destroy it.
+ * \param lst list root
+ * \param itm element to delete
+ * \return SCONF_TRUE on success, SCONF_FALSE on error otherwise.
+ */
+int sconf_list_delete(struct sconf *lst, struct sconf *itm);
+
+/**
  * \brief Count list elements.
  * \param lst list root
  * \return number of elements.
@@ -194,6 +203,14 @@ struct sconf *sconf_list_last(const struct sconf *lst);
 int sconf_list_is_empty(const struct sconf *lst);
 
 /**
+ * \brief Get an entry associated with a key.
+ * \param sexp list root
+ * \param key key to search for
+ * \return The sub-list, or NULL if the key is missing.
+ */
+struct sconf *sconf_find(const struct sconf *sexp, const char *key);
+
+/**
  * \brief Get an object from a list by key.
  * \param sexp list root
  * \param key key to search for
@@ -202,7 +219,7 @@ int sconf_list_is_empty(const struct sconf *lst);
 struct sconf *sconf_get(const struct sconf *sexp, const char *key);
 
 /**
- * \brief Free an S-expression object.
+ * \brief Free an S-expression object and everything it holds.
  */
 void sconf_destroy(struct sconf *sexp);
 

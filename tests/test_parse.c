@@ -12,6 +12,7 @@ test_parse_empty_list(void **state)
 	const char *str = "()";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(str);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_LIST);
@@ -26,6 +27,7 @@ test_parse_comment_nil(void **state)
 	const char *str = "; just nil with comment\nnil ; :)";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(str);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_NIL);
@@ -45,6 +47,7 @@ test_parse_bool(void **state)
 	struct sconf *s;
 	int i;
 
+	(void)state;
 	for (i = 0; i < 4; i++)
 	{
 		s = sconf_parse(boolkeywords[i]);
@@ -65,6 +68,7 @@ test_parse_list(void **state)
 		"no)";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(str);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_LIST);
@@ -80,6 +84,7 @@ test_parse_list_with_sublist(void **state)
 	const char *str = "(sym () () ())";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(str);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_LIST);
@@ -95,6 +100,7 @@ test_parse_int(void **state)
 	const char *str = "-123456";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(str);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_INT);
@@ -106,14 +112,19 @@ test_parse_int(void **state)
 static void
 test_parse_double(void **state)
 {
-	const char *str = "3.14";
 	struct sconf *s;
 
-	s = sconf_parse(str);
+	(void)state;
+	s = sconf_parse("3.14");
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_DOUBLE);
 	assert_double_equal(s->value.as_double, 3.14, 0.00004);
+	sconf_destroy(s);
 
+	s = sconf_parse("-.5");
+	assert_non_null(s);
+	assert_int_equal(s->type, SCONF_T_DOUBLE);
+	assert_double_equal(s->value.as_double, -0.5, 0.00004);
 	sconf_destroy(s);
 }
 
@@ -123,6 +134,7 @@ test_parse_int_base16(void **state)
 	const char *str = "0xFF";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(str);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_INT);
@@ -138,6 +150,7 @@ test_parse_string(void **state)
 	const char *expected = "Hello, world\n";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(input);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_STRING);
@@ -152,6 +165,7 @@ test_parse_list_of_string(void **state)
 	const char *str = "(\"lol\" \"lulz\" \"all your base belong to us\")";
 	struct sconf *s;
 
+	(void)state;
 	s = sconf_parse(str);
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_LIST);
@@ -163,19 +177,43 @@ test_parse_list_of_string(void **state)
 static void
 test_parse_char(void **state)
 {
-	const char *str = "\\o";
 	struct sconf *s;
 
-	s = sconf_parse(str);
+	(void)state;
+	s = sconf_parse("\\o");
 	assert_non_null(s);
 	assert_int_equal(s->type, SCONF_T_CHAR);
 	assert_int_equal(s->value.as_int, 'o');
+	sconf_destroy(s);
 
+	s = sconf_parse("\\;");
+	assert_non_null(s);
+	assert_int_equal(s->type, SCONF_T_CHAR);
+	assert_int_equal(s->value.as_int, ';');
 	sconf_destroy(s);
 }
 
 static void
-test_parse_errors(void **states)
+test_parse_named_char(void **state)
+{
+	struct sconf *s;
+
+	(void)state;
+	s = sconf_parse("\\newline");
+	assert_non_null(s);
+	assert_int_equal(s->type, SCONF_T_CHAR);
+	assert_int_equal(s->value.as_int, '\n');
+	sconf_destroy(s);
+
+	s = sconf_parse("\\space");
+	assert_non_null(s);
+	assert_int_equal(s->type, SCONF_T_CHAR);
+	assert_int_equal(s->value.as_int, ' ');
+	sconf_destroy(s);
+}
+
+static void
+test_parse_errors(void **state)
 {
 	const struct {
 		const char *str;
@@ -193,6 +231,7 @@ test_parse_errors(void **states)
 	};
 	size_t idx;
 
+	(void)state;
 	for (idx = 0; errors[idx].str != NULL; idx++)
 	{
 		assert_null(sconf_parse(errors[idx].str));
@@ -205,6 +244,7 @@ test_parse_error_depth(void **state)
 {
 	char str[4001];
 
+	(void)state;
 	memset(str, '(', 4000);
 	str[4000] = '\0';
 
@@ -227,6 +267,7 @@ test_parse_atom(void **state)
 	struct sconf *s;
 	size_t idx;
 
+	(void)state;
 	for (idx = 0; syms[idx] != NULL; idx++)
 	{
 		s = sconf_parse(syms[idx]);
@@ -252,12 +293,21 @@ test_load(void **state)
 	struct sconf *s;
 	FILE *fp;
 
+	(void)state;
 	fp = tmpfile();
 	fputs("(a b)", fp);
 	s = sconf_load(fp);
 	assert_int_equal(sconf_list_size(s), 2);
 	sconf_destroy(s);
 	fclose(fp);
+}
+
+static void
+test_parse_empty_input(void **state)
+{
+	(void)state;
+	assert_null(sconf_parse(""));
+	assert_int_equal(sconf_get_last_error(), SCONF_ERR_EOF);
 }
 
 int
@@ -275,10 +325,12 @@ main(void)
 		cmocka_unit_test(test_parse_string),
 		cmocka_unit_test(test_parse_list_of_string),
 		cmocka_unit_test(test_parse_char),
+		cmocka_unit_test(test_parse_named_char),
 		cmocka_unit_test(test_parse_atom),
 		cmocka_unit_test(test_parse_error_depth),
 		cmocka_unit_test(test_parse_errors),
 		cmocka_unit_test(test_load),
+		cmocka_unit_test(test_parse_empty_input),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_TAP);
