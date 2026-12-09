@@ -44,6 +44,7 @@ enum sconf_error {
 	SCONF_ERR_DEPTH,       /**< Too many nested lists */
 	SCONF_ERR_IO,          /**< I/O error */
 	SCONF_ERR_NOTFOUND,    /**< Key not found, or key without value */
+	SCONF_ERR_TYPE,        /**< Value has not the requested type  */
 };
 
 /**
@@ -125,6 +126,11 @@ void sconf_dump(FILE *fp, const struct sconf *sexp);
 
 struct sconf *sconf_new_nil(void);
 struct sconf *sconf_new_list(void);
+/**
+ * \brief Create a symbol
+ * \param sym symbol name
+ * \return The symbol, or NULL.
+ */
 struct sconf *sconf_new_symbol(const char *sym);
 struct sconf *sconf_new_string(const char *str);
 struct sconf *sconf_new_char(char c);
@@ -133,6 +139,21 @@ struct sconf *sconf_new_double(double d);
 struct sconf *sconf_new_bool(enum sconf_bool b);
 struct sconf *sconf_new_true(void);
 struct sconf *sconf_new_false(void);
+
+/**
+ * \brief Deep clone an S-expresssion
+ * \param sexp object to clone
+ * \return New object or NULL on error.
+ */
+struct sconf *sconf_clone(const struct sconf *sexp);
+
+/**
+ * \brief Prepend an object to a list.
+ * \param lst list root
+ * \param itm element to add
+ * \return SCONF_TRUE on success, SCONF_FALSE on error.
+ */
+int sconf_list_prepend(struct sconf *lst, struct sconf *itm);
 
 /**
  * \brief Append an object to a list.
@@ -165,6 +186,28 @@ int sconf_list_remove(struct sconf *lst, struct sconf *itm);
  * \return SCONF_TRUE on success, SCONF_FALSE on error otherwise.
  */
 int sconf_list_delete(struct sconf *lst, struct sconf *itm);
+
+/**
+ * \brief Check if an element belongs to a list.
+ * 
+ * Only the direct elements of \p lst are considered, not those of its
+ * sub-lists.
+ *
+ * \param lst list root
+ * \param itm element to look for
+ * \return SCONF_TRUE if \p itm is an element of \p lst, SCONF_FALSE
+ * otherwise (SCONF_ERR_NOTALIT is set if \p lst is not a list).
+ */
+int sconf_list_contains(struct sconf *lst, const struct sconf *itm);
+
+/**
+ * \brief Replace an element of a list.
+ * \param lst list root
+ * \param olditm element to replace
+ * \param newitm substitute
+ * \return SCONF_TRUE on success, SCONF_FALSE otherwise.
+ */
+int sconf_list_replace(struct sconf *lst, const struct sconf *olditm, struct sconf *newitm);
 
 /**
  * \brief Count list elements.
@@ -203,7 +246,11 @@ struct sconf *sconf_list_last(const struct sconf *lst);
 int sconf_list_is_empty(const struct sconf *lst);
 
 /**
- * \brief Get an entry associated with a key.
+ * \brief Get the entry associated with a key.
+ *
+ * Looks for the first sub-list whose head is the symbol \p key and returns
+ * the whole sub-list.
+ *
  * \param sexp list root
  * \param key key to search for
  * \return The sub-list, or NULL if the key is missing.
@@ -211,12 +258,27 @@ int sconf_list_is_empty(const struct sconf *lst);
 struct sconf *sconf_find(const struct sconf *sexp, const char *key);
 
 /**
- * \brief Get an object from a list by key.
+ */
+int scon_has(const struct sconf *sexp, const char *key);
+
+/**
+ * \brief Get the value associated with a key.
+ *
+ * Looks for the first sub-list whose head is the symbol \p key and returns
+ * its second element.
+ *
  * \param sexp list root
  * \param key key to search for
- * \return Object or NULL if not found.
+ * \return Object or NULL if the key is missing or has no value.
+ * \note Only the first value is returned. Use sconf_find() for keys with
+ * several values.
  */
 struct sconf *sconf_get(const struct sconf *sexp, const char *key);
+
+int sconf_get_int(const struct sconf *sexp, const char *key, int *out);
+int sconf_get_double(const struct sconf *sexp, const char *key, double *out);
+
+int sconf_set(struct sconf *sexp, const char *key, struct sconf *value);
 
 /**
  * \brief Free an S-expression object and everything it holds.
@@ -308,6 +370,29 @@ sconf_get_symbol_value(const struct sconf *sexp)
 	if (!sconf_is_symbol(sexp)) return (NULL);
 
 	return (sexp->value.as_string);
+}
+
+static inline int
+sconf_get_int_value(const struct sconf *sexp, int *out)
+{
+	if (!sconf_is_int(sexp)) return (SCONF_FALSE);
+	if (out != NULL) *out = sexp->value.as_int;
+
+	return (SCONF_TRUE);
+}
+
+static inline int
+sconf_get_double_value(const struct sconf *sexp, double *out)
+{
+	if (sconf_is_int(sexp))
+	{
+		if (out != NULL) *out = (double)sexp->value.as_int;
+		return (SCONF_TRUE);
+	}
+	if (!sconf_is_double(sexp)) return (SCONF_FALSE);
+	if (out != NULL) *out = sexp->value.as_double;
+
+	return (SCONF_TRUE);
 }
 
 # ifdef __cplusplus

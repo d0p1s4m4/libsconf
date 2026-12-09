@@ -116,6 +116,51 @@ test_get(void **state)
 	sconf_destroy(config);
 }
 
+void
+test_list_prepend(void **state)
+{
+	struct sconf *lst;
+	struct sconf *itm1;
+	struct sconf *itm2;
+	struct sconf *itm3;
+
+	(void)state;
+	lst = sconf_new_list();
+	itm1 = sconf_new_int(1);
+	itm2 = sconf_new_int(2);
+	itm3 = sconf_new_int(3);
+
+	sconf_list_prepend(lst, itm3);
+	assert_int_equal(sconf_list_size(lst), 1);
+
+	sconf_list_prepend(lst, itm2);
+	assert_int_equal(sconf_list_size(lst), 2);
+
+	sconf_list_prepend(lst, itm1);
+	assert_int_equal(sconf_list_size(lst), 3);
+
+	assert_ptr_equal(sconf_list_at(lst, 0), itm1);
+	assert_ptr_equal(sconf_list_at(lst, 1), itm2);
+	assert_ptr_equal(sconf_list_at(lst, 2), itm3);
+
+	sconf_destroy(lst);
+}
+
+static void
+test_set(void **state)
+{
+	struct sconf *config;
+
+	(void)state;
+	config = sconf_parse("((host \"none\") (tags a b c) (flag))");
+
+	/* new key */
+	assert_true(sconf_set(config, "port", sconf_new_int(8080)));
+	assert_int_equal(sconf_list_size(config), 4);
+
+	sconf_destroy(config);
+}
+
 int
 main(void)
 {
@@ -124,6 +169,8 @@ main(void)
 		cmocka_unit_test(test_list),
 		cmocka_unit_test(test_find),
 		cmocka_unit_test(test_get),
+		cmocka_unit_test(test_list_prepend),
+		cmocka_unit_test(test_set),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_TAP);

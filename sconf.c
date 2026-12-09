@@ -56,6 +56,8 @@ sconf_error_str(enum sconf_error err)
 		return ("I/O error");
 	case SCONF_ERR_NOTFOUND:
 		return ("key not found");
+	case SCONF_ERR_TYPE:
+		return ("value has not the requested type");
 	default:
 		return ("???");
 	}
@@ -204,6 +206,77 @@ sconf_new_nil(void)
 	return (sexp);
 }
 
+struct sconf *
+sconf_clone(const struct sconf *sexp)
+{
+	struct sconf *lst;
+	struct sconf *tmp;
+	struct sconf *itm;
+
+	if (sexp == NULL) return (NULL);
+
+	switch (sexp->type)
+	{
+	case SCONF_T_CHAR:
+		return (sconf_new_char(sexp->value.as_int));
+	case SCONF_T_BOOL:
+		return (sconf_new_bool(sexp->value.as_int));
+	case SCONF_T_INT:
+		return (sconf_new_int(sexp->value.as_int));
+	case SCONF_T_SYMBOL:
+		return (sconf_new_symbol(sexp->value.as_string));
+	case SCONF_T_STRING:
+		return (sconf_new_string(sexp->value.as_string));
+	case SCONF_T_DOUBLE:
+		return (sconf_new_double(sexp->value.as_double));
+	case SCONF_T_NIL:
+		return (sconf_new_nil());
+	case SCONF_T_LIST:
+		lst = sconf_new_list();
+		for (tmp = sexp->value.as_child; tmp != NULL; tmp = tmp->next)
+		{
+			itm = sconf_clone(tmp);
+			if (sconf_list_append(lst, itm) == SCONF_FALSE)
+			{
+				sconf_destroy(lst);
+				return (NULL);
+			}
+		}
+
+		return (lst);
+	}
+
+	return (NULL);
+}
+
+int
+sconf_list_prepend(struct sconf *lst, struct sconf *itm)
+{
+	struct sconf *child;
+
+	if (!sconf_is_list(lst))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (SCONF_FALSE);
+	}
+
+	if (itm == NULL || itm == lst || itm->prev != NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	child = lst->value.as_child;
+	itm->prev = itm;
+	itm->next = child;
+	if (child != NULL)
+	{
+		child->prev = itm;
+	}
+	lst->value.as_child = itm;
+
+	return (SCONF_TRUE);
+}
+
 int
 sconf_list_append(struct sconf *lst, struct sconf *itm)
 {
@@ -272,7 +345,6 @@ int
 sconf_list_remove(struct sconf *lst, struct sconf *itm)
 {
 	struct sconf *child;
-	struct sconf *tmp;
 
 	if (!sconf_is_list(lst))
 	{
@@ -292,12 +364,7 @@ sconf_list_remove(struct sconf *lst, struct sconf *itm)
 		return (SCONF_FALSE);
 	}
 
-	for (tmp = child; tmp != NULL; tmp = tmp->next)
-	{
-		if (tmp == itm) break;
-	}
-
-	if (tmp == NULL)
+	if (sconf_list_contains(lst, itm) == SCONF_FALSE)
 	{
 		return (SCONF_FALSE);
 	}
@@ -336,6 +403,74 @@ sconf_list_delete(struct sconf *lst, struct sconf *itm)
 	}
 
 	sconf_destroy(itm);
+
+	return (SCONF_TRUE);
+}
+
+int
+sconf_list_contains(struct sconf *lst, const struct sconf *itm)
+{
+	struct sconf *child;
+
+	if (!sconf_is_list(lst))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (SCONF_FALSE);
+	}
+
+	if (itm == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	for (child = lst->value.as_child; child != NULL; child = child->next)
+	{
+		if (child == itm) return (SCONF_TRUE);
+	}
+
+	return (SCONF_FALSE);
+}
+
+int
+sconf_list_replace(struct sconf *lst, const struct sconf *olditm, struct sconf *newitm)
+{
+	struct sconf *child;
+
+	if (!sconf_is_list(lst))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (SCONF_FALSE);
+	}
+
+	if (sconf_list_contains(lst, olditm) == SCONF_FALSE)
+	{
+		return (SCONF_FALSE);
+	}
+
+	child = lst->value.as_child;
+	if (newitm == NULL || child == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	if (newitm->prev != NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	if (child == olditm)
+	{
+		newitm->next->prev = newitm;
+		newitm->prev = newitm;
+		lst->value.as_child = newitm;
+	}
+	else
+	{
+		newitm->next = olditm->next;
+		newitm->prev = olditm->prev;
+		newitm->next->prev = newitm;
+		newitm->prev->next = newitm;
+	}
 
 	return (SCONF_TRUE);
 }
@@ -460,6 +595,17 @@ sconf_find(const struct sconf *sexp, const char *key)
 	return (NULL);
 }
 
+int
+sconf_has(const struct sconf *sexp, const char *key)
+{
+	if (sconf_find(sexp, key) != NULL)
+	{
+		return (SCONF_TRUE);
+	}
+
+	return (SCONF_FALSE);
+}
+
 struct sconf *
 sconf_get(const struct sconf *sexp, const char *key)
 {
@@ -479,6 +625,114 @@ sconf_get(const struct sconf *sexp, const char *key)
 	}
 
 	return (val);
+}
+
+int
+sconf_get_int(const struct sconf *sexp, const char *key, int *out)
+{
+	struct sconf *val;
+
+	val = sconf_get(sexp, key);
+	if (val == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	if (!sconf_get_int_value(val, out))
+	{
+		sconf_last_error = SCONF_ERR_TYPE;
+		return (SCONF_FALSE);
+	}
+	
+	return (SCONF_TRUE);
+}
+
+int
+sconf_get_double(const struct sconf *sexp, const char *key, double *out)
+{
+	struct sconf *val;
+
+	val = sconf_get(sexp, key);
+	if (val == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	if (!sconf_get_double_value(val, out))
+	{
+		sconf_last_error = SCONF_ERR_TYPE;
+		return (SCONF_FALSE);
+	}
+
+	return (SCONF_TRUE);
+}
+
+int
+sconf_set(struct sconf *sexp, const char *key, struct sconf *value)
+{
+	struct sconf *entry;
+	struct sconf *sym;
+	struct sconf *cur;
+	struct sconf *next;
+
+	if (!sconf_is_list(sexp))
+	{
+		sconf_last_error = SCONF_ERR_NOTALIST;
+		return (SCONF_FALSE);
+	}
+
+	if (key == NULL || value == NULL || value == sexp
+		|| value->prev != NULL || value->next != NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	entry = sconf_find(sexp, key);
+	if (entry != NULL)
+	{
+		cur = entry->value.as_child->next;
+		while (cur != NULL)
+		{
+			next = cur->next;
+			sconf_destroy(cur);
+			cur = next;
+		}
+		entry->value.as_child->next = NULL;
+		entry->value.as_child->prev = entry->value.as_child;
+		sconf_list_append(entry, value);
+
+		return (SCONF_TRUE);
+	}
+
+	entry = sconf_new_list();
+	if (entry == NULL) return (SCONF_FALSE);
+
+	sym = sconf_new_symbol(key);
+	if (sym == NULL)
+	{
+		sconf_destroy(entry);
+		return (SCONF_FALSE);
+	}
+
+	sconf_list_append(entry, sym);
+	sconf_list_append(entry, value);
+	sconf_list_append(sexp, entry);
+
+	return (SCONF_TRUE);
+}
+
+int
+sconf_unset(struct sconf *sexp, const char *key)
+{
+	struct sconf *entry;
+
+	entry = sconf_find(sexp, key);
+	if (entry == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	return (sconf_list_delete(sexp, entry));
 }
 
 void
