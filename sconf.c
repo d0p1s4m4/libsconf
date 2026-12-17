@@ -668,6 +668,71 @@ sconf_get_double(const struct sconf *sexp, const char *key, double *out)
 }
 
 int
+sconf_get_bool(const struct sconf *sexp, const char *key, int *out)
+{
+	struct sconf *val;
+
+	val = sconf_get(sexp, key);
+	if (val == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	if (!sconf_get_bool_value(val, out))
+	{
+		sconf_last_error = SCONF_ERR_TYPE;
+		return (SCONF_FALSE);
+	}
+
+	return (SCONF_TRUE);
+}
+
+int
+sconf_get_char(const struct sconf *sexp, const char *key, char *out)
+{
+	struct sconf *val;
+
+	val = sconf_get(sexp, key);
+	if (val == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	if (!sconf_get_char_value(val, out))
+	{
+		sconf_last_error = SCONF_ERR_TYPE;
+		return (SCONF_FALSE);
+	}
+
+	return (SCONF_TRUE);
+}
+
+int
+sconf_get_string(const struct sconf *sexp, const char *key, const char **out)
+{
+	struct sconf *val;
+
+	val = sconf_get(sexp, key);
+	if (val == NULL)
+	{
+		return (SCONF_FALSE);
+	}
+
+	if (!sconf_is_string(val) && !sconf_is_symbol(val))
+	{
+		sconf_last_error = SCONF_ERR_TYPE;
+		return (SCONF_FALSE);
+	}
+
+	if (out != NULL)
+	{
+		*out = val->value.as_string;
+	}
+
+	return (SCONF_TRUE);
+}
+
+int
 sconf_set(struct sconf *sexp, const char *key, struct sconf *value)
 {
 	struct sconf *entry;

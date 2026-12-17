@@ -6,9 +6,9 @@
 
 /**
  * \file sconf.h
- * \brief Lightweith S-expression parsing library.
+ * \brief Lightweith S-expression library for confinguration files.
  *
- * libsconf provides a simple interface to parse, inspect, create,
+ * libsconf provides a simple interface to parse, inspect, create and
  * manipulate S-expressions.
  */
 #ifndef SCONF_H
@@ -37,14 +37,14 @@ enum sconf_error {
 	SCONF_OK = 0,          /**< No error */
 	SCONF_ERR_MALLOC,      /**< Memory allocation failed */
 	SCONF_ERR_OUTOFBOUND,  /**< Index out of range */
-	SCONF_ERR_NOTALIST,    /**< Value is not a list */
+	SCONF_ERR_NOTALIST,    /**< Object is not a list */
 	SCONF_ERR_EOF,         /**< Unexpected EOF during parsing */
 	SCONF_ERR_SYNTAX,      /**< Syntax error during parsing */
-	SCONF_ERR_RANGE,       /**< Value out of range */
+	SCONF_ERR_RANGE,       /**< Number out of range */
 	SCONF_ERR_DEPTH,       /**< Too many nested lists */
 	SCONF_ERR_IO,          /**< I/O error */
 	SCONF_ERR_NOTFOUND,    /**< Key not found, or key without value */
-	SCONF_ERR_TYPE,        /**< Value has not the requested type  */
+	SCONF_ERR_TYPE,        /**< Value is not of the requested type */
 };
 
 /**
@@ -52,8 +52,8 @@ enum sconf_error {
  * \brief Boolean values.
  */
 enum sconf_bool {
-	SCONF_FALSE = 0,
-	SCONF_TRUE  = 1,
+	SCONF_FALSE = 0, /**< False, or failure */
+	SCONF_TRUE  = 1, /**< True, or success */
 };
 
 /**
@@ -61,14 +61,14 @@ enum sconf_bool {
  * \brief Type of an S-expression object.
  */
 enum sconf_type {
-	SCONF_T_NIL,    /**< Empty value */
+	SCONF_T_NIL,    /**< Empty value (`nil`) */
 	SCONF_T_LIST,   /**< List of S-expression */
 	SCONF_T_STRING, /**< Null-terminated string */
 	SCONF_T_CHAR,   /**< Single character */
 	SCONF_T_INT,    /**< Integer number */
 	SCONF_T_DOUBLE, /**< Floating-point number */
 	SCONF_T_SYMBOL, /**< Symbol identifier */
-	SCONF_T_BOOL    /**< Boolean */
+	SCONF_T_BOOL    /**< Boolean (`true`, `yes`, `false`, `no`) */
 };
 
 /**
@@ -83,7 +83,7 @@ struct sconf {
 
 	union {
 		char *as_string;        /**< For strings and symbols */
-		int as_int;             /**< For integers and booleans */
+		int as_int;             /**< For integers, characters and booleans */
 		double as_double;       /**< For floating-point numbers */
 		struct sconf *as_child; /**< For list first elements */
 	} value;
@@ -91,7 +91,7 @@ struct sconf {
 
 /**
  * \brief Get library version as a constant string (eg: 1.0.0).
- * \return Null-terminated version string
+ * \return Null-terminated version string.
  */
 const char *sconf_version(void);
 
@@ -275,10 +275,41 @@ int scon_has(const struct sconf *sexp, const char *key);
  */
 struct sconf *sconf_get(const struct sconf *sexp, const char *key);
 
+/**
+ * \brief Integer value (SCONF_T_INT only).
+*/
 int sconf_get_int(const struct sconf *sexp, const char *key, int *out);
+
+/**
+ * \brief Floating-point value (SCONF_T_DOUBLE, or SCONF_INT converted).
+ */
 int sconf_get_double(const struct sconf *sexp, const char *key, double *out);
 
+/**
+ * \brief Boolean value as SCONF_TRUE or SCONF_FALSE.
+ */
+int sconf_get_bool(const struct sconf *sexp, const char *key, int *out);
+
+/**
+ * \brief Character value.
+ */
+int sconf_get_char(const struct sconf *sexp, const char *key, char *out);
+
+/**
+ * \brief String value (string or symbol, so both "fast" and fast work).
+ * \note The result belongs to the S-expression, do not free it.
+ */
+int sconf_get_string(const struct sconf *sexp, const char *key, const char **out);
+
 int sconf_set(struct sconf *sexp, const char *key, struct sconf *value);
+
+/**
+ * \brief Remove a key and its values.
+ * \param sexp list root
+ * \param key key to remove
+ * \return SCONF_TRUE on success, SCONF_FALSE otherwise.
+ */
+int sconf_unset(struct sconf *sexp, const char *key);
 
 /**
  * \brief Free an S-expression object and everything it holds.
@@ -391,6 +422,30 @@ sconf_get_double_value(const struct sconf *sexp, double *out)
 	}
 	if (!sconf_is_double(sexp)) return (SCONF_FALSE);
 	if (out != NULL) *out = sexp->value.as_double;
+
+	return (SCONF_TRUE);
+}
+
+static inline int
+sconf_get_bool_value(const struct sconf *sexp, int *out)
+{
+	if (!sconf_is_bool(sexp)) return (SCONF_FALSE);
+	if (out != NULL)
+	{
+		*out = (sexp->value.as_int == SCONF_TRUE);
+	}
+
+	return (SCONF_TRUE);
+}
+
+static inline int
+sconf_get_char_value(const struct sconf *sexp, char *out)
+{
+	if (!sconf_is_char(sexp)) return (SCONF_FALSE);
+	if (out != NULL)
+	{
+		*out = (char)sexp->value.as_int;
+	}
 
 	return (SCONF_TRUE);
 }
