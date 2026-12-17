@@ -1375,6 +1375,8 @@ parse_value(struct sconf *itm, struct parser *p)
 {
 	int c;
 
+	if (itm == NULL) return (SCONF_FALSE);
+
 	parse_skip(p);
 
 	c = parse_peek(p);
@@ -1413,6 +1415,7 @@ sconf_parse_with_len(const char *str, size_t len)
 {
 	struct parser p;
 	struct sconf *sexp;
+	struct sconf *list;
 
 	sconf_last_error = SCONF_OK; /* reset error */
 
@@ -1438,8 +1441,41 @@ sconf_parse_with_len(const char *str, size_t len)
 		return (NULL);
 	}
 
+	list = sexp;
+
+	parse_skip(&p);
+	if (parse_peek(&p) == EOF)
+	{
+		goto end;
+	}
+
+	list = sconf_new_list();
+	if (list == NULL)
+	{
+		sconf_destroy(sexp);
+		goto end;
+	}
+
+	sconf_list_append(list, sexp);
+	while (parse_peek(&p) != EOF)
+	{
+		sexp = sconf_new();
+		if (parse_value(sexp, &p) == SCONF_FALSE)
+		{
+			sconf_destroy(sexp);
+			sconf_destroy(list);
+			list = NULL;
+			goto end;
+		}
+
+		sconf_list_append(list, sexp);
+
+		parse_skip(&p);
+	}
+
+end:
 	cstr_destroy(&p.buff);
-	return (sexp);
+	return (list);
 }
 
 struct sconf *

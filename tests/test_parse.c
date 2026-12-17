@@ -310,6 +310,17 @@ test_parse_empty_input(void **state)
 	assert_int_equal(sconf_get_last_error(), SCONF_ERR_EOF);
 }
 
+static void
+test_parse_implicit_list(void **state)
+{
+	struct sconf *s;
+
+	(void)state;
+	s = sconf_parse("(host \"localhost\") (port 800)(flag)");
+	assert_non_null(s);
+	assert_int_equal(sconf_list_size(s), 3);
+}
+
 int
 main(void)
 {
@@ -331,6 +342,7 @@ main(void)
 		cmocka_unit_test(test_parse_errors),
 		cmocka_unit_test(test_load),
 		cmocka_unit_test(test_parse_empty_input),
+		cmocka_unit_test(test_parse_implicit_list),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_TAP);
