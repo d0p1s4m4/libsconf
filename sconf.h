@@ -6,7 +6,7 @@
 
 /**
  * \file sconf.h
- * \brief Lightweith S-expression library for confinguration files.
+ * \brief Lightweight S-expression library for confinguration files.
  *
  * libsconf provides a simple interface to parse, inspect, create and
  * manipulate S-expressions.
@@ -31,7 +31,7 @@ extern "C"
 
 /**
  * \enum sconf_error
- * \brief Error codes returned by libsconf.
+ * \brief Error codes returned by sconf_get_last_error().
  */
 enum sconf_error {
 	SCONF_OK = 0,          /**< No error */
@@ -52,8 +52,8 @@ enum sconf_error {
  * \brief Boolean values.
  */
 enum sconf_bool {
-	SCONF_FALSE = 0, /**< False, or failure */
-	SCONF_TRUE  = 1, /**< True, or success */
+	SCONF_FALSE = 0,
+	SCONF_TRUE  = 1,
 };
 
 /**
@@ -63,11 +63,11 @@ enum sconf_bool {
 enum sconf_type {
 	SCONF_T_NIL,    /**< Empty value (`nil`) */
 	SCONF_T_LIST,   /**< List of S-expression */
-	SCONF_T_STRING, /**< Null-terminated string */
-	SCONF_T_CHAR,   /**< Single character */
+	SCONF_T_STRING, /**< Null-terminated string (`"text"`) */
+	SCONF_T_CHAR,   /**< Single character (`\a`) */
 	SCONF_T_INT,    /**< Integer number */
 	SCONF_T_DOUBLE, /**< Floating-point number */
-	SCONF_T_SYMBOL, /**< Symbol identifier */
+	SCONF_T_SYMBOL, /**< Symbol identifier (`BareWord`) */
 	SCONF_T_BOOL    /**< Boolean (`true`, `yes`, `false`, `no`) */
 };
 
@@ -86,7 +86,7 @@ struct sconf {
 		int as_int;             /**< For integers, characters and booleans */
 		double as_double;       /**< For floating-point numbers */
 		struct sconf *as_child; /**< For list first elements */
-	} value;
+	} value;             /**<  object value, depends on \c type */
 };
 
 /**
@@ -126,6 +126,9 @@ void sconf_dump(FILE *fp, const struct sconf *sexp);
 
 struct sconf *sconf_new_nil(void);
 struct sconf *sconf_new_list(void);
+
+struct sconf *sconf_new_list_with(struct sconf *itm, ...);
+
 /**
  * \brief Create a symbol
  * \param sym symbol name
@@ -151,7 +154,7 @@ struct sconf *sconf_clone(const struct sconf *sexp);
  * \brief Prepend an object to a list.
  * \param lst list root
  * \param itm element to add
- * \return SCONF_TRUE on success, SCONF_FALSE on error.
+ * \return SCONF_TRUE on success, SCONF_FALSE otherwise.
  */
 int sconf_list_prepend(struct sconf *lst, struct sconf *itm);
 

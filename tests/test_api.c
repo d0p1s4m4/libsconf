@@ -26,6 +26,35 @@ test_new_symbol(void **state)
 }
 
 static void
+test_new_list_with(void **state)
+{
+	struct sconf *lst1;
+	struct sconf *lst2;
+	struct sconf *itm1;
+	struct sconf *itm2;
+
+	itm1 = sconf_new_bool(SCONF_TRUE);
+	itm2 = sconf_new_bool(SCONF_FALSE);
+
+	lst1 = sconf_new_list_with(itm1, SCONF_END);
+	assert_non_null(lst1);
+	assert_int_equal(sconf_list_size(lst1), 1);
+
+	lst2 = sconf_new_list_with(itm1, itm2);
+	assert_null(lst2);
+
+	assert_int_equal(sconf_list_remove(lst1, itm1), SCONF_TRUE);
+
+	sconf_destroy(lst1);
+
+	lst2 = sconf_new_list_with(itm1, itm2, SCONF_END);
+	assert_non_null(lst2);
+	assert_int_equal(sconf_list_size(lst2), 2);
+
+	sconf_destroy(lst2);
+}
+
+static void
 test_bool(void **state)
 {
 	struct sconf *s;
@@ -186,6 +215,7 @@ main(void)
 {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_new_symbol),
+		cmocka_unit_test(test_new_list_with),
 		cmocka_unit_test(test_bool),
 		cmocka_unit_test(test_list),
 		cmocka_unit_test(test_find),

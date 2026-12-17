@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,6 +95,46 @@ sconf_new_list(void)
 	sexp->value.as_child = NULL;
 
 	return (sexp);
+}
+
+struct sconf *
+sconf_new_list_with(struct sconf *itm, ...)
+{
+	struct sconf *sexp;
+	struct sconf *tmp;
+	va_list ap;
+
+	sexp = sconf_new_list();
+	if (sexp == NULL) return (NULL);
+	if (itm == NULL) return (sexp);
+
+	if (sconf_list_append(sexp, itm) == SCONF_FALSE)
+	{
+		sconf_destroy(sexp);
+		return (NULL);
+	}
+	va_start(ap, itm);
+	for (tmp = va_arg(ap, struct sconf *);
+		 tmp != NULL;
+		 tmp = va_arg(ap, struct sconf *))
+	{
+		if (!sconf_list_append(sexp, tmp))
+		{
+			goto err;
+		}
+	}
+	va_end(ap);
+
+	return (sexp);
+err:
+	va_end(ap);
+	for (tmp = sconf_list_first(sexp); tmp != NULL; tmp = sconf_list_first(sexp))
+	{
+		sconf_list_remove(sexp, tmp);
+	}
+
+	sconf_destroy(sexp);
+	return (NULL);
 }
 
 struct sconf *
