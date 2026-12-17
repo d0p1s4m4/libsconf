@@ -6,6 +6,26 @@
 #include "sconf.h"
 
 static void
+test_new_symbol(void **state)
+{
+	struct sconf *s;
+
+	(void)state;
+	s = sconf_new_symbol("abc");
+	assert_non_null(s);
+	sconf_destroy(s);
+
+	assert_null(sconf_new_symbol("\\a"));
+	assert_null(sconf_new_symbol("foo bar"));
+	assert_null(sconf_new_symbol(NULL));
+	assert_null(sconf_new_symbol(""));
+	assert_null(sconf_new_symbol("nil"));
+	assert_null(sconf_new_symbol("yes"));
+	assert_null(sconf_new_symbol("0.0"));
+	assert_null(sconf_new_symbol("123"));
+}
+
+static void
 test_bool(void **state)
 {
 	struct sconf *s;
@@ -165,6 +185,7 @@ int
 main(void)
 {
 	const struct CMUnitTest tests[] = {
+		cmocka_unit_test(test_new_symbol),
 		cmocka_unit_test(test_bool),
 		cmocka_unit_test(test_list),
 		cmocka_unit_test(test_find),

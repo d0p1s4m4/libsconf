@@ -160,11 +160,19 @@ sconf_new_false(void)
 	return (sconf_new_bool(SCONF_FALSE));
 }
 
+static int sym_valid(const char *sym);
+
 struct sconf *
 sconf_new_symbol(const char *sym)
 {
 	struct sconf *sexp;
 	char *ptr;
+
+	if (sym_valid(sym) == SCONF_FALSE)
+	{
+		sconf_last_error = SCONF_ERR_SYNTAX;
+		return (NULL);
+	}
 
 	sexp = sconf_new();
 	if (sexp == NULL) return (NULL);
@@ -175,6 +183,7 @@ sconf_new_symbol(const char *sym)
 		sconf_last_error = SCONF_ERR_MALLOC;
 		return (NULL);
 	}
+
 	sexp->type = SCONF_T_SYMBOL;
 	sexp->value.as_string = ptr;
 
@@ -185,11 +194,21 @@ struct sconf *
 sconf_new_string(const char *str)
 {
 	struct sconf *sexp;
+	char *ptr;
 
-	sexp = sconf_new_symbol(str);
+	if (str == NULL) str = "";
+	sexp = sconf_new();
 	if (sexp == NULL) return (NULL);
+	ptr = strdup(str);
+	if (ptr == NULL)
+	{
+		free(sexp);
+		sconf_last_error = SCONF_ERR_MALLOC;
+		return (NULL);
+	}
 
 	sexp->type = SCONF_T_STRING;
+	sexp->value.as_string = ptr;
 
 	return (sexp);
 }
@@ -1182,6 +1201,44 @@ parse_maybe_number(const char *s)
 
 	return (isdigit(*s));
 }
+
+static int
+sym_valid(const char *sym)
+{
+	size_t idx;
+	char *endptr;
+
+	if (sym == NULL) return (SCONF_FALSE);
+	if (*sym == '\0' || *sym == '\\') return (SCONF_FALSE);
+
+	if (strcmp(sym, "yes") == 0
+		|| strcmp(sym, "true") == 0
+		|| strcmp(sym, "no") == 0
+		|| strcmp(sym, "false") == 0
+		|| strcmp(sym, "nil") == 0)
+	{
+		return (SCONF_FALSE);
+	}
+
+	for (idx = 0; sym[idx] != '\0'; idx++)
+	{
+		if (parse_is_delimiter(sym[idx]))
+		{
+			return (SCONF_FALSE);
+		}
+	}
+
+	if (parse_maybe_number(sym))
+	{
+		strtol(sym, &endptr, 0);
+		if (*endptr == '\0') return (SCONF_FALSE);
+		strtod(sym, &endptr);
+		if (*endptr == '\0') return (SCONF_FALSE);
+	}
+
+	return (SCONF_TRUE);
+}
+
 
 static int
 parse_atom(struct sconf *itm, struct parser *p)
