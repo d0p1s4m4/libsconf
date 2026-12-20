@@ -9,6 +9,9 @@
 #ifdef HAVE_CONFIG_H
 # include "config.h"
 #endif /* HAVE_CONFIG_H */
+#ifdef HAVE_LOCALE_H
+# include <locale.h>
+#endif /* HAVE_LOCALE_H */
 
 #ifndef PACKAGE_VERSION
 # define PACKAGE_VERSION "?.?.?"
@@ -711,7 +714,7 @@ sconf_get_int(const struct sconf *sexp, const char *key, int *out)
 		return (SCONF_FALSE);
 	}
 
-	if (!sconf_get_int_value(val, out))
+	if (!sconf_as_int(val, out))
 	{
 		sconf_last_error = SCONF_ERR_TYPE;
 		return (SCONF_FALSE);
@@ -731,7 +734,7 @@ sconf_get_double(const struct sconf *sexp, const char *key, double *out)
 		return (SCONF_FALSE);
 	}
 
-	if (!sconf_get_double_value(val, out))
+	if (!sconf_as_double(val, out))
 	{
 		sconf_last_error = SCONF_ERR_TYPE;
 		return (SCONF_FALSE);
@@ -751,7 +754,7 @@ sconf_get_bool(const struct sconf *sexp, const char *key, int *out)
 		return (SCONF_FALSE);
 	}
 
-	if (!sconf_get_bool_value(val, out))
+	if (!sconf_as_bool(val, out))
 	{
 		sconf_last_error = SCONF_ERR_TYPE;
 		return (SCONF_FALSE);
@@ -771,7 +774,7 @@ sconf_get_char(const struct sconf *sexp, const char *key, char *out)
 		return (SCONF_FALSE);
 	}
 
-	if (!sconf_get_char_value(val, out))
+	if (!sconf_as_char(val, out))
 	{
 		sconf_last_error = SCONF_ERR_TYPE;
 		return (SCONF_FALSE);
@@ -920,6 +923,15 @@ static const struct {
 	{ NULL, '\0' }
 };
 
+static char
+get_decimal_point(void)
+{
+#ifdef HAVE_LOCALECONV
+	return (localeconv()->decimal_point[0]);
+#endif /* HAVE_LOCALECONV */
+	return ('.');
+}
+
 static void
 dump_string(FILE *fp, const char *str)
 {
@@ -974,6 +986,23 @@ dump_char(FILE *fp, char c)
 }
 
 static void
+dump_double(FILE *fp, double d)
+{
+	char buf[64];
+	char *ptr;
+
+	snprintf(buf, 64, "%.17g", d);
+
+	ptr = strchr(buf, get_decimal_point());
+	if (ptr != NULL)
+	{
+		*ptr = '.';
+	}
+
+	fputs(buf, fp);
+}
+
+static void
 dump_level(FILE *fp, const struct sconf *sexp, int level)
 {
 	struct sconf *child;
@@ -992,7 +1021,7 @@ dump_level(FILE *fp, const struct sconf *sexp, int level)
 		fprintf(fp, "%d", sexp->value.as_int);
 		break;
 	case SCONF_T_DOUBLE:
-		fprintf(fp, "%.17g", sexp->value.as_double);
+		dump_double(fp, sexp->value.as_double);
 		break;
 	case SCONF_T_NIL:
 		fprintf(fp, "nil");
@@ -1257,10 +1286,45 @@ parse_maybe_number(const char *s)
 }
 
 static int
+parse_double(const char *s, double *out)
+{
+	char *endptr;
+	char dot;
+	char *copy;
+	char *tmp;
+	int ret;
+
+	copy = strdup(s);
+	if (copy == NULL)
+	{
+		sconf_last_error = SCONF_ERR_MALLOC;
+		return (SCONF_FALSE);
+	}
+
+	tmp = strchr(copy, '.');
+	if (tmp != NULL)
+	{
+		*tmp = get_decimal_point();
+	}
+
+	ret = SCONF_FALSE;
+	errno = 0;
+	*out = strtod(copy, &endptr);
+	if (*endptr == '\0')
+	{
+		ret = SCONF_TRUE;
+	}
+
+	free(copy);
+	return (ret);
+}
+
+static int
 sym_valid(const char *sym)
 {
 	size_t idx;
 	char *endptr;
+	double d;
 
 	if (sym == NULL) return (SCONF_FALSE);
 	if (*sym == '\0' || *sym == '\\') return (SCONF_FALSE);
@@ -1286,8 +1350,10 @@ sym_valid(const char *sym)
 	{
 		strtol(sym, &endptr, 0);
 		if (*endptr == '\0') return (SCONF_FALSE);
-		strtod(sym, &endptr);
-		if (*endptr == '\0') return (SCONF_FALSE);
+		if (parse_double(sym, &d) == SCONF_TRUE)
+		{
+			return (SCONF_FALSE);
+		}
 	}
 
 	return (SCONF_TRUE);
@@ -1341,9 +1407,7 @@ parse_atom(struct sconf *itm, struct parser *p)
 			return (SCONF_TRUE);
 		}
 
-		errno = 0;
-		d = strtod(str, &endptr);
-		if (*endptr == '\0')
+		if (parse_double(str, &d) == SCONF_TRUE)
 		{
 			if (errno == ERANGE && (d > 1.0 || d < -1.0))
 			{

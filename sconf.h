@@ -391,7 +391,7 @@ sconf_is_list(const struct sconf *sexp)
 }
 
 static inline char *
-sconf_get_string_value(const struct sconf *sexp)
+sconf_as_string(const struct sconf *sexp)
 {
 	if (!sconf_is_string(sexp)) return (NULL);
 
@@ -399,7 +399,7 @@ sconf_get_string_value(const struct sconf *sexp)
 }
 
 static inline char *
-sconf_get_symbol_value(const struct sconf *sexp)
+sconf_as_symbol_string(const struct sconf *sexp)
 {
 	if (!sconf_is_symbol(sexp)) return (NULL);
 
@@ -407,7 +407,7 @@ sconf_get_symbol_value(const struct sconf *sexp)
 }
 
 static inline int
-sconf_get_int_value(const struct sconf *sexp, int *out)
+sconf_as_int(const struct sconf *sexp, int *out)
 {
 	if (!sconf_is_int(sexp)) return (SCONF_FALSE);
 	if (out != NULL) *out = sexp->value.as_int;
@@ -416,7 +416,7 @@ sconf_get_int_value(const struct sconf *sexp, int *out)
 }
 
 static inline int
-sconf_get_double_value(const struct sconf *sexp, double *out)
+sconf_as_double(const struct sconf *sexp, double *out)
 {
 	if (sconf_is_int(sexp))
 	{
@@ -430,7 +430,7 @@ sconf_get_double_value(const struct sconf *sexp, double *out)
 }
 
 static inline int
-sconf_get_bool_value(const struct sconf *sexp, int *out)
+sconf_as_bool(const struct sconf *sexp, int *out)
 {
 	if (!sconf_is_bool(sexp)) return (SCONF_FALSE);
 	if (out != NULL)
@@ -442,7 +442,7 @@ sconf_get_bool_value(const struct sconf *sexp, int *out)
 }
 
 static inline int
-sconf_get_char_value(const struct sconf *sexp, char *out)
+sconf_as_char(const struct sconf *sexp, char *out)
 {
 	if (!sconf_is_char(sexp)) return (SCONF_FALSE);
 	if (out != NULL)

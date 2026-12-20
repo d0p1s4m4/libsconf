@@ -152,7 +152,7 @@ test_get(void **state)
 	tmp = sconf_get(config, "host");
 	assert_non_null(tmp);
 	assert_true(sconf_is_string(tmp));
-	assert_string_equal(sconf_get_string_value(tmp), "localhost");
+	assert_string_equal(sconf_as_string(tmp), "localhost");
 
 	tmp = sconf_get(config, "port");
 	assert_non_null(tmp);

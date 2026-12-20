@@ -27,6 +27,8 @@ AC_C_CONST
 AC_C_INLINE
 
 AC_CHECK_INCLUDES_DEFAULT
+AC_CHECK_HEADERS([locale.h])
+AC_CHECK_FUNCS([localeconv])
 
 AC_CONFIG_FILES([Makefile sconf.pc])
 
