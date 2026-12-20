@@ -210,6 +210,35 @@ test_set(void **state)
 	sconf_destroy(config);
 }
 
+static void
+test_equal(void **state)
+{
+	struct sconf *s1;
+	struct sconf *s2;
+	const char *str = "((host \"none\") (tags a b c) (flag) 123 3.14)";
+
+
+	s1 = sconf_new_symbol("a");
+	s2 = sconf_new_symbol("a");
+
+	assert_true(sconf_equal(s1, s2));
+
+	sconf_destroy(s2);
+	s2 = sconf_new_nil();
+	assert_false(sconf_equal(s1, s2));
+
+	sconf_destroy(s2);
+	sconf_destroy(s1);
+
+	s1 = sconf_parse(str);
+	s2 = sconf_parse(str);
+
+	assert_true(sconf_equal(s1, s2));
+
+	sconf_destroy(s2);
+	sconf_destroy(s1);
+}
+
 int
 main(void)
 {
@@ -222,6 +251,7 @@ main(void)
 		cmocka_unit_test(test_get),
 		cmocka_unit_test(test_list_prepend),
 		cmocka_unit_test(test_set),
+		cmocka_unit_test(test_equal),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_TAP);

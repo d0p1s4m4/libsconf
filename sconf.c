@@ -314,6 +314,54 @@ sconf_clone(const struct sconf *sexp)
 }
 
 int
+sconf_equal(const struct sconf *s1, const struct sconf *s2)
+{
+	struct sconf *c1;
+	struct sconf *c2;
+
+	if (s1 == s2) return (SCONF_TRUE);
+	if (s1 == NULL || s2 == NULL) return (SCONF_FALSE);
+
+	if (s1->type != s2->type) return (SCONF_FALSE);
+	switch (s1->type)
+	{
+	case SCONF_T_CHAR:
+	case SCONF_T_INT:
+	case SCONF_T_BOOL:
+		return (s1->value.as_int == s2->value.as_int);
+	
+	case SCONF_T_STRING:
+	case SCONF_T_SYMBOL:
+		return (strcmp(s1->value.as_string, s2->value.as_string) == 0);
+
+	case SCONF_T_DOUBLE:
+		return (s1->value.as_double == s2->value.as_double);
+
+	case SCONF_T_NIL:
+		return (SCONF_TRUE);
+
+	case SCONF_T_LIST:
+		for (c1 = s1->value.as_child, c2 = s2->value.as_child;
+			c1 != NULL && c2 != NULL;
+			c1 = c1->next, c2 = c2->next)
+		{
+			if (sconf_equal(c1, c2) == SCONF_FALSE)
+			{
+				return (SCONF_FALSE);
+			}
+		}
+
+		if (c1 != NULL || c2 != NULL)
+		{
+			return (SCONF_FALSE);
+		}
+		return (SCONF_TRUE);
+	}
+
+	return (SCONF_FALSE);
+}
+
+int
 sconf_list_prepend(struct sconf *lst, struct sconf *itm)
 {
 	struct sconf *child;

@@ -150,6 +150,8 @@ struct sconf *sconf_new_false(void);
  */
 struct sconf *sconf_clone(const struct sconf *sexp);
 
+int sconf_equal(const struct sconf *s1, const struct sconf *s2);
+
 /**
  * \brief Prepend an object to a list.
  * \param lst list root
