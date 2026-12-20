@@ -293,6 +293,7 @@ sconf_clone(const struct sconf *sexp)
 		return (sconf_new_nil());
 	case SCONF_T_LIST:
 		lst = sconf_new_list();
+		if (lst == NULL) return (NULL);
 		for (tmp = sexp->value.as_child; tmp != NULL; tmp = tmp->next)
 		{
 			itm = sconf_clone(tmp);
@@ -326,10 +327,11 @@ sconf_list_prepend(struct sconf *lst, struct sconf *itm)
 	}
 
 	child = lst->value.as_child;
-	itm->prev = itm;
 	itm->next = child;
+	itm->prev = itm;
 	if (child != NULL)
 	{
+		itm->prev = child->prev;
 		child->prev = itm;
 	}
 	lst->value.as_child = itm;
@@ -494,7 +496,7 @@ sconf_list_contains(struct sconf *lst, const struct sconf *itm)
 int
 sconf_list_replace(struct sconf *lst, const struct sconf *olditm, struct sconf *newitm)
 {
-	struct sconf *child;
+	struct sconf *cur;
 
 	if (!sconf_is_list(lst))
 	{
@@ -502,35 +504,46 @@ sconf_list_replace(struct sconf *lst, const struct sconf *olditm, struct sconf *
 		return (SCONF_FALSE);
 	}
 
-	if (sconf_list_contains(lst, olditm) == SCONF_FALSE)
+	if (newitm == NULL || newitm == lst || newitm->prev != NULL)
 	{
 		return (SCONF_FALSE);
 	}
 
-	child = lst->value.as_child;
-	if (newitm == NULL || child == NULL)
+	cur = lst->value.as_child;
+	while (cur != NULL && cur != olditm)
+	{
+		cur = cur->next;
+	}
+
+	/* old itm is not in list */
+	if (cur == NULL)
 	{
 		return (SCONF_FALSE);
 	}
 
-	if (newitm->prev != NULL)
-	{
-		return (SCONF_FALSE);
-	}
+	newitm->next = cur->next;
+	newitm->prev = (cur->prev == cur) ? newitm : cur->prev;
 
-	if (child == olditm)
+	if (cur == lst->value.as_child)
 	{
-		newitm->next->prev = newitm;
-		newitm->prev = newitm;
 		lst->value.as_child = newitm;
 	}
 	else
 	{
-		newitm->next = olditm->next;
-		newitm->prev = olditm->prev;
-		newitm->next->prev = newitm;
-		newitm->prev->next = newitm;
+		cur->prev->next = newitm;
 	}
+
+	if (cur->next != NULL)
+	{
+		cur->next->prev = newitm;
+	}
+	else
+	{
+		lst->value.as_child->prev = newitm;
+	}
+
+	cur->next = NULL;
+	cur->prev = NULL;
 
 	return (SCONF_TRUE);
 }
@@ -1279,7 +1292,6 @@ sym_valid(const char *sym)
 
 	return (SCONF_TRUE);
 }
-
 
 static int
 parse_atom(struct sconf *itm, struct parser *p)
