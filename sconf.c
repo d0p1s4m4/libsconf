@@ -1000,6 +1000,11 @@ dump_double(FILE *fp, double d)
 	}
 
 	fputs(buf, fp);
+
+	if (buf[strspn(buf, "-0123456789")] == '\0')
+	{
+		fputs(".0", fp);
+	}
 }
 
 static void
